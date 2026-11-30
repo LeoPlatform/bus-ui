@@ -136,7 +136,7 @@ describe('gzipResponse', () => {
     const log = vi.fn();
     gzipResponse(event('gzip'), result(big), log);
     expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(/^\[gzip\] \/botmonAlphaStreams\/api\/workflow\/relationships \d+ -> \d+ bytes \(base64\)$/),
+      expect.stringMatching(/^\[gzip\] \/botmonAlphaStreams\/api\/workflow\/relationships\/page \d+ -> \d+ bytes \(base64\)$/),
     );
   });
 
