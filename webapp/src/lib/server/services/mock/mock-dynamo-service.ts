@@ -61,6 +61,35 @@ function emptyDashboardStats(): DashboardStats {
   };
 }
 
+const MOCK_PAGE_SIZE = 50;
+
+const MOCK_TABLES: Record<Real.RelationshipTable, { store: Map<string, unknown>; keyAttr: string }> = {
+  bots: { store: botStore, keyAttr: 'id' },
+  queues: { store: queueStore, keyAttr: 'event' },
+  systems: { store: systemStore, keyAttr: 'id' },
+};
+
+export async function scanPage<T>(
+  _creds: AwsCreds,
+  table: Real.RelationshipTable,
+  segment: number,
+  totalSegments: number,
+  exclusiveStartKey?: Record<string, string>,
+): Promise<Real.ScanPage<T>> {
+  const { store, keyAttr } = MOCK_TABLES[table];
+  const rows = [...store.entries()]
+    .filter((_, index) => index % totalSegments === segment)
+    .map(([key, value]) => ({ key, value }));
+  const startKey = exclusiveStartKey?.[keyAttr];
+  const from = startKey === undefined ? 0 : rows.findIndex((r) => r.key === startKey) + 1;
+  const page = rows.slice(from, from + MOCK_PAGE_SIZE);
+  const hasMore = from + MOCK_PAGE_SIZE < rows.length;
+  return {
+    items: structuredClone(page.map((r) => r.value)) as T[],
+    lastEvaluatedKey: hasMore ? { [keyAttr]: page[page.length - 1].key } : undefined,
+  };
+}
+
 export async function getRelationShips(_creds: AwsCreds): Promise<BotSettings[]> {
   return structuredClone([...botStore.values()]);
 }

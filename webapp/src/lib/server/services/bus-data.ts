@@ -17,7 +17,7 @@ import { dev } from '$app/environment';
 import { env } from '$env/dynamic/private';
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import * as real from './dynamoService';
-import type { ScanOpts } from './dynamoService';
+import type { RelationshipTable, ScanOpts, ScanPage } from './dynamoService';
 import type {
   AwsCreds,
   BotSettings,
@@ -38,6 +38,17 @@ let mockPromise: Promise<MockModule> | null = null;
 function loadMock(): Promise<MockModule> {
   if (!mockPromise) mockPromise = import('./mock/mock-dynamo-service');
   return mockPromise;
+}
+
+export async function scanPage<T>(
+  creds: AwsCreds,
+  table: RelationshipTable,
+  segment: number,
+  totalSegments: number,
+  exclusiveStartKey?: Record<string, string>,
+): Promise<ScanPage<T>> {
+  if (useMock) return (await loadMock()).scanPage<T>(creds, table, segment, totalSegments, exclusiveStartKey);
+  return real.scanPage<T>(creds, table, segment, totalSegments, exclusiveStartKey);
 }
 
 export async function getRelationShips(creds: AwsCreds): Promise<BotSettings[]> {

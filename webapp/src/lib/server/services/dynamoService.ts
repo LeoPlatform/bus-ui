@@ -45,6 +45,63 @@ const BOT_PROJECTION_NAMES: Record<string, string> = {
     '#s': 'status',
 };
 
+export type RelationshipTable = 'bots' | 'queues' | 'systems';
+
+export interface ScanPage<T> {
+    items: T[];
+    lastEvaluatedKey: Record<string, unknown> | undefined;
+}
+
+interface RelationshipScanSpec {
+    table: () => string;
+    projection: string;
+    names: Record<string, string>;
+}
+
+const RELATIONSHIP_SCANS: Record<RelationshipTable, RelationshipScanSpec> = {
+    bots: { table: getLeoCronTable, projection: BOT_PROJECTION, names: BOT_PROJECTION_NAMES },
+    queues: { table: LEO_EVENT_TABLE, projection: 'event, #n, archived, #o', names: { '#n': 'name', '#o': 'other' } },
+    systems: { table: LEO_SYSTEM_TABLE, projection: 'id, #l, archived', names: { '#l': 'label' } },
+};
+
+export async function scanPage<T>(
+    creds: AwsCreds,
+    table: RelationshipTable,
+    segment: number,
+    totalSegments: number,
+    exclusiveStartKey?: Record<string, string>,
+): Promise<ScanPage<T>> {
+    const spec = RELATIONSHIP_SCANS[table];
+    const docClient = DynamoDBDocumentClient.from(createDynamoClient(creds));
+    const out = await docClient.send(new ScanCommand({
+        TableName: spec.table(),
+        ProjectionExpression: spec.projection,
+        ExpressionAttributeNames: spec.names,
+        Segment: segment,
+        TotalSegments: totalSegments,
+        ExclusiveStartKey: exclusiveStartKey,
+    }));
+    return { items: (out.Items ?? []) as T[], lastEvaluatedKey: out.LastEvaluatedKey };
+}
+
+export function slimCheckpoints(items: BotSettings[]): BotSettings[] {
+    for (const bot of items) {
+        if (bot.checkpoints) {
+            for (const type of ['read', 'write'] as const) {
+                const cp = bot.checkpoints[type];
+                if (cp && typeof cp === 'object') {
+                    const slim: Record<string, boolean> = {};
+                    for (const key of Object.keys(cp)) {
+                        slim[key] = true;
+                    }
+                    (bot.checkpoints as any)[type] = slim;
+                }
+            }
+        }
+    }
+    return items;
+}
+
 export async function getRelationShips(creds: AwsCreds): Promise<BotSettings[]> {
     const client = createDynamoClient(creds);
     const table = getLeoCronTable();
@@ -58,25 +115,7 @@ export async function getRelationShips(creds: AwsCreds): Promise<BotSettings[]> 
         }, CRON_SCAN_SEGMENTS);
         console.log("getRelationShips: fetched", items.length, "items");
 
-        // Strip checkpoint values — the client only needs the queue ID keys
-        // to build the relationship tree, not the full checkpoint objects.
-        // This can cut the payload by 50%+ on large buses.
-        for (const bot of items) {
-            if (bot.checkpoints) {
-                for (const type of ['read', 'write'] as const) {
-                    const cp = bot.checkpoints[type];
-                    if (cp && typeof cp === 'object') {
-                        const slim: Record<string, boolean> = {};
-                        for (const key of Object.keys(cp)) {
-                            slim[key] = true;
-                        }
-                        (bot.checkpoints as any)[type] = slim;
-                    }
-                }
-            }
-        }
-
-        return items;
+        return slimCheckpoints(items);
     } catch (err) {
         console.error('Failed retrieving bot information from dynamo ', err);
         return [];
