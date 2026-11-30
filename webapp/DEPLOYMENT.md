@@ -196,17 +196,17 @@ Using v1 uniformly across all stages keeps the architecture identical per enviro
 
 API Gateway v1 `BasePathMapping` strips the base path before invoking Lambda. SvelteKit needs the full path (including `/botmonAlpha`) so its internal router matches. [`lambda-handler-v1.mjs`](./lambda-handler-v1.mjs) re-prepends `SVELTE_BASE_PATH` to `event.path` before delegating to the `svelte-kit-sst` adapter handler.
 
-This wrapper is installed via SST's `server.copyFiles` + `server.handler`:
+The wrapper is made the server entry through `transform.server`. SST v4's SvelteKit component builds the server function from its own plan and **ignores `server.handler` and `server.copyFiles`**. Until 4.5.1 the config set both, so the wrapper never ran and the deployed handler was SST's `bundle.handler` around the bare adapter.
 
 ```ts
-server: {
-  copyFiles: [
-    { from: "lambda-handler-v1.mjs", to: "lambda-handler-v1.mjs" },
-    { from: "lambda-response-gzip.mjs", to: "lambda-response-gzip.mjs" },
-  ],
-  handler: "lambda-handler-v1.handler",
+transform: {
+  server: (args) => {
+    args.handler = `${$cli.paths.root}/lambda-handler-v1.handler`;
+  },
 }
 ```
+
+esbuild bundles the wrapper, `lambda-response-gzip.mjs` and the adapter (imported from `.svelte-kit/svelte-kit-sst/server/lambda-handler/index.js`) into `bundle.mjs`. The deployed `Handler` still reads `bundle.handler`. To check that the wrapper is live, grep the deployed `bundle.mjs` for `[gzip]`.
 
 The path rewrite is tested implicitly by the smoke tests (302 → 200 on every deployed stage).
 
