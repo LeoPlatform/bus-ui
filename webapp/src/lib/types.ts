@@ -64,6 +64,28 @@ export interface LambdaSettings {
   prefix?: string;
 }
 
+export type RelationshipTableName = 'bots' | 'queues' | 'systems';
+
+export interface RelationshipLane {
+  table: RelationshipTableName;
+  segment: number;
+  totalSegments: number;
+}
+
+export const RELATIONSHIP_LANES: readonly RelationshipLane[] = [
+  { table: 'bots', segment: 0, totalSegments: 4 },
+  { table: 'bots', segment: 1, totalSegments: 4 },
+  { table: 'bots', segment: 2, totalSegments: 4 },
+  { table: 'bots', segment: 3, totalSegments: 4 },
+  { table: 'queues', segment: 0, totalSegments: 1 },
+  { table: 'systems', segment: 0, totalSegments: 1 },
+];
+
+export interface RelationshipPageResponse<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
 export interface BotSettingsApiResponse {
   botData: BotSettings[];
   /** Leo event table scan — optional for older clients */
