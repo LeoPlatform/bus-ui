@@ -652,6 +652,7 @@ export default $config({
         // ./lambda-handler/index.handler.
         copyFiles: [
           { from: "lambda-handler-v1.mjs", to: "lambda-handler-v1.mjs" },
+          { from: "lambda-response-gzip.mjs", to: "lambda-response-gzip.mjs" },
         ],
         handler: "lambda-handler-v1.handler",
       },

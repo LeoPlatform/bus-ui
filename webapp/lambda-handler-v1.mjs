@@ -18,6 +18,7 @@
  */
 
 import { handler as adapterHandler } from "./lambda-handler/index.js";
+import { gzipResponse } from "./lambda-response-gzip.mjs";
 
 const basePath = process.env.SVELTE_BASE_PATH ?? "";
 
@@ -30,5 +31,5 @@ export async function handler(event, context) {
     ) {
         event.path = basePath + event.path;
     }
-    return adapterHandler(event, context);
+    return gzipResponse(event, await adapterHandler(event, context));
 }
