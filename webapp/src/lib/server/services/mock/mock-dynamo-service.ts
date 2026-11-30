@@ -90,18 +90,6 @@ export async function scanPage<T>(
   };
 }
 
-export async function getRelationShips(_creds: AwsCreds): Promise<BotSettings[]> {
-  return structuredClone([...botStore.values()]);
-}
-
-export async function scanLeoEventQueues(_creds: AwsCreds): Promise<QueueSettings[]> {
-  return structuredClone([...queueStore.values()]);
-}
-
-export async function scanLeoSystems(_creds: AwsCreds): Promise<SystemSettings[]> {
-  return structuredClone([...systemStore.values()]);
-}
-
 export async function getStats(
   _creds: AwsCreds,
   params: StatsQueryRequest,
@@ -192,7 +180,7 @@ export async function saveCron(
     updated.errorCount = 0;
   }
 
-  // Write the checkpoint into the store so the next getSettings/getRelationShips shows it
+  // Write the checkpoint into the store so the next getSettings/scanPage shows it
   // immediately — the read-after-write guarantee the real path gets via ConsistentRead.
   if (params.checkpoint) {
     updated.checkpoints = updated.checkpoints ?? { read: {}, write: {} };

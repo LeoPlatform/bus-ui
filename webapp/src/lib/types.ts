@@ -86,14 +86,6 @@ export interface RelationshipPageResponse<T> {
   nextCursor: string | null;
 }
 
-export interface BotSettingsApiResponse {
-  botData: BotSettings[];
-  /** Leo event table scan — optional for older clients */
-  queueData?: QueueSettings[];
-  /** Leo system table scan */
-  systemData?: SystemSettings[];
-}
-
 /** Unified home / catalog table row (bots from cron + queues from events + systems). */
 export type CatalogNodeKind = "bot" | "queue" | "system";
 

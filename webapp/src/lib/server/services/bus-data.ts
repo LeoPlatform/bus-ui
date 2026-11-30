@@ -20,13 +20,10 @@ import * as real from './dynamoService';
 import type { RelationshipTable, ScanOpts, ScanPage } from './dynamoService';
 import type {
   AwsCreds,
-  BotSettings,
   DashboardStats,
   DashboardStatsRequest,
   MergedStatsRecord,
-  QueueSettings,
   StatsQueryRequest,
-  SystemSettings,
 } from '$lib/types';
 import type { DashboardSettings } from '$lib/client/components/features/dashboard/types';
 
@@ -49,21 +46,6 @@ export async function scanPage<T>(
 ): Promise<ScanPage<T>> {
   if (useMock) return (await loadMock()).scanPage<T>(creds, table, segment, totalSegments, exclusiveStartKey);
   return real.scanPage<T>(creds, table, segment, totalSegments, exclusiveStartKey);
-}
-
-export async function getRelationShips(creds: AwsCreds): Promise<BotSettings[]> {
-  if (useMock) return (await loadMock()).getRelationShips(creds);
-  return real.getRelationShips(creds);
-}
-
-export async function scanLeoEventQueues(creds: AwsCreds): Promise<QueueSettings[]> {
-  if (useMock) return (await loadMock()).scanLeoEventQueues(creds);
-  return real.scanLeoEventQueues(creds);
-}
-
-export async function scanLeoSystems(creds: AwsCreds): Promise<SystemSettings[]> {
-  if (useMock) return (await loadMock()).scanLeoSystems(creds);
-  return real.scanLeoSystems(creds);
 }
 
 export async function getStats(

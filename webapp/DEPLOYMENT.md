@@ -212,7 +212,7 @@ The path rewrite is tested implicitly by the smoke tests (302 → 200 on every d
 
 #### Response compression
 
-Lambda rejects a synchronous response larger than 6 MB, measured on the encoded body. The runtime logs `Failed to post handler success response. Http response code: 413 ... RequestEntityTooLarge` and API Gateway returns **502**. On large buses `/api/workflow/relationships` (a full LeoCron + LeoEvent + LeoSystem scan) passes that size.
+Lambda rejects a synchronous response larger than 6 MB, measured on the encoded body. The runtime logs `Failed to post handler success response. Http response code: 413 ... RequestEntityTooLarge` and API Gateway returns **502**. On large buses the old `/api/workflow/relationships` endpoint (a full LeoCron + LeoEvent + LeoSystem scan) passed that size. In 4.6.0 it was replaced by the paged `/api/workflow/relationships/page`, where each response is a single DynamoDB scan page (at most 1 MB read).
 
 After the adapter returns, the wrapper passes the result through [`lambda-response-gzip.mjs`](./lambda-response-gzip.mjs). A text body of at least 64 KiB, for a client that sends `Accept-Encoding: gzip`, is gzipped and returned base64-encoded with `Content-Encoding: gzip` and `Vary: Accept-Encoding`. Bodies that are already base64, already have a `Content-Encoding`, or are 204/304 pass through unchanged. Each compressed response logs `[gzip] <path> <raw bytes> -> <base64 bytes> bytes (base64)`.
 
