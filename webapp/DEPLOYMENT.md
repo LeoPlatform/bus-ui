@@ -196,18 +196,31 @@ Using v1 uniformly across all stages keeps the architecture identical per enviro
 
 API Gateway v1 `BasePathMapping` strips the base path before invoking Lambda. SvelteKit needs the full path (including `/botmonAlpha`) so its internal router matches. [`lambda-handler-v1.mjs`](./lambda-handler-v1.mjs) re-prepends `SVELTE_BASE_PATH` to `event.path` before delegating to the `svelte-kit-sst` adapter handler.
 
-This wrapper is installed via SST's `server.copyFiles` + `server.handler`:
+The wrapper is made the server entry through `transform.server`. SST v4's SvelteKit component builds the server function from its own plan and **ignores `server.handler` and `server.copyFiles`**. Until 4.5.1 the config set both, so the wrapper never ran and the deployed handler was SST's `bundle.handler` around the bare adapter.
 
 ```ts
-server: {
-  copyFiles: [
-    { from: "lambda-handler-v1.mjs", to: "lambda-handler-v1.mjs" },
-  ],
-  handler: "lambda-handler-v1.handler",
+transform: {
+  server: (args) => {
+    args.handler = `${$cli.paths.root}/lambda-handler-v1.handler`;
+  },
 }
 ```
 
-The wrapper is ~15 lines and is tested implicitly by the smoke tests (302 → 200 on every deployed stage).
+esbuild bundles the wrapper, `lambda-response-gzip.mjs` and the adapter (imported from `.svelte-kit/svelte-kit-sst/server/lambda-handler/index.js`) into `bundle.mjs`. The deployed `Handler` still reads `bundle.handler`. To check that the wrapper is live, grep the deployed `bundle.mjs` for `[gzip]`.
+
+The path rewrite is tested implicitly by the smoke tests (302 → 200 on every deployed stage).
+
+#### Response compression
+
+Lambda rejects a synchronous response larger than 6 MB, measured on the encoded body. The runtime logs `Failed to post handler success response. Http response code: 413 ... RequestEntityTooLarge` and API Gateway returns **502**. On large buses `/api/workflow/relationships` (a full LeoCron + LeoEvent + LeoSystem scan) passes that size.
+
+After the adapter returns, the wrapper passes the result through [`lambda-response-gzip.mjs`](./lambda-response-gzip.mjs). A text body of at least 64 KiB, for a client that sends `Accept-Encoding: gzip`, is gzipped and returned base64-encoded with `Content-Encoding: gzip` and `Vary: Accept-Encoding`. Bodies that are already base64, already have a `Content-Encoding`, or are 204/304 pass through unchanged. Each compressed response logs `[gzip] <path> <raw bytes> -> <base64 bytes> bytes (base64)`.
+
+- Compression has to happen here, not in a route: `svelte-kit-sst` base64-encodes only binary content types (`dist/handler/binary.js`), so gzip bytes sent as `application/json` would be corrupted by its `response.text()`.
+- It depends on the REST API's `binaryMediaTypes: ["*/*"]`, which makes API Gateway decode the base64 body before sending it on. Removing that setting would send the base64 text to browsers.
+- API Gateway's own `minimumCompressionSize` does not help: it compresses after the Lambda limit has already been hit.
+
+Unit tests: `tests/lib/server/lambda-response-gzip.test.ts`.
 
 ## Custom domains
 

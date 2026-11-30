@@ -645,17 +645,15 @@ export default $config({
         // code change — and how a downgraded CLI would drift them back.
         runtime: "nodejs24.x",
         install: ["leo-sdk"],
-        // Override the default adapter handler with our v1 wrapper. The
-        // wrapper re-prepends SVELTE_BASE_PATH to event.path (v1's
-        // BasePathMapping strips it, unlike v2's overwrite:path) and
-        // then delegates to the svelte-kit-sst adapter handler at
-        // ./lambda-handler/index.handler.
-        copyFiles: [
-          { from: "lambda-handler-v1.mjs", to: "lambda-handler-v1.mjs" },
-        ],
-        handler: "lambda-handler-v1.handler",
       },
       transform: {
+        // SST's SvelteKit component builds the server function from its own
+        // plan and ignores server.handler / server.copyFiles; only this
+        // transform can replace the entry. esbuild bundles the wrapper and
+        // the adapter it imports into bundle.mjs.
+        server: (args) => {
+          args.handler = `${$cli.paths.root}/lambda-handler-v1.handler`;
+        },
         cdn: (args) => {
           // Add CORS headers to static asset responses so they can be loaded
           // cross-origin from test-apps.dsco.io (assets are on CloudFront).

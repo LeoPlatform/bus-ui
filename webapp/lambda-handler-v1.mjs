@@ -13,11 +13,13 @@
  *     v2 events via its event-mapper, so no further transformation is
  *     needed.
  *
- * This file is copied into the Lambda bundle via SST's `server.copyFiles`
- * and the Lambda `handler` is set to `lambda-handler-v1.handler`.
+ * sst.config.ts makes this file the server entry through `transform.server`
+ * (the SvelteKit component ignores `server.handler`), and esbuild bundles it
+ * with the adapter into bundle.mjs.
  */
 
-import { handler as adapterHandler } from "./lambda-handler/index.js";
+import { handler as adapterHandler } from "./.svelte-kit/svelte-kit-sst/server/lambda-handler/index.js";
+import { gzipResponse } from "./lambda-response-gzip.mjs";
 
 const basePath = process.env.SVELTE_BASE_PATH ?? "";
 
@@ -30,5 +32,5 @@ export async function handler(event, context) {
     ) {
         event.path = basePath + event.path;
     }
-    return adapterHandler(event, context);
+    return gzipResponse(event, await adapterHandler(event, context));
 }
