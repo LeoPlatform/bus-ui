@@ -52,7 +52,7 @@ in-memory store so settings/checkpoint saves read back immediately (ES-3461 issu
 
 **What mock mode does not cover.** The seam sits in front of `dynamoService` only, so the six
 routes that read the cron/event/stats tables are mocked: `api/resources`, `api/cron/save`,
-`api/dashboard/details`, `api/dashboard/settings`, `api/workflow/relationships`,
+`api/dashboard/details`, `api/dashboard/settings`, `api/workflow/relationships/page`,
 `api/workflow/stats`. Routes that bypass `dynamoService` still need real AWS: `api/eventTrace`
 and `api/queue/event-search` read RStreams directly (event payloads, trace, queue search), and
 `api/dashboard/schema` reads S3 through `schemaService`. Expect those pages to error under

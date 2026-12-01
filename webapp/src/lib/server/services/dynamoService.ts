@@ -34,7 +34,6 @@ function toStatsId(id: string, defaultType: 'bot' | 'queue' | 'system' = 'bot'):
 
 
 //TODO: will eventually need to do the parallel scan
-const CRON_SCAN_SEGMENTS = 4;
 
 // Only fetch the fields the client actually reads — reduces 13MB → ~2-3MB for 8000+ bots.
 // 'name' and 'status' are DynamoDB reserved words so they need expression attribute names.
@@ -45,101 +44,61 @@ const BOT_PROJECTION_NAMES: Record<string, string> = {
     '#s': 'status',
 };
 
-export async function getRelationShips(creds: AwsCreds): Promise<BotSettings[]> {
-    const client = createDynamoClient(creds);
-    const table = getLeoCronTable();
-    console.log("getRelationShips: using table", table);
+export type RelationshipTable = 'bots' | 'queues' | 'systems';
 
-    try {
-        const items = await parallelScan<BotSettings>(client, {
-            tableName: table,
-            projectionExpression: BOT_PROJECTION,
-            expressionAttributeNames: BOT_PROJECTION_NAMES,
-        }, CRON_SCAN_SEGMENTS);
-        console.log("getRelationShips: fetched", items.length, "items");
+export interface ScanPage<T> {
+    items: T[];
+    lastEvaluatedKey: Record<string, unknown> | undefined;
+}
 
-        // Strip checkpoint values — the client only needs the queue ID keys
-        // to build the relationship tree, not the full checkpoint objects.
-        // This can cut the payload by 50%+ on large buses.
-        for (const bot of items) {
-            if (bot.checkpoints) {
-                for (const type of ['read', 'write'] as const) {
-                    const cp = bot.checkpoints[type];
-                    if (cp && typeof cp === 'object') {
-                        const slim: Record<string, boolean> = {};
-                        for (const key of Object.keys(cp)) {
-                            slim[key] = true;
-                        }
-                        (bot.checkpoints as any)[type] = slim;
+interface RelationshipScanSpec {
+    table: () => string;
+    projection: string;
+    names: Record<string, string>;
+}
+
+const RELATIONSHIP_SCANS: Record<RelationshipTable, RelationshipScanSpec> = {
+    bots: { table: getLeoCronTable, projection: BOT_PROJECTION, names: BOT_PROJECTION_NAMES },
+    queues: { table: LEO_EVENT_TABLE, projection: 'event, #n, archived, #o', names: { '#n': 'name', '#o': 'other' } },
+    systems: { table: LEO_SYSTEM_TABLE, projection: 'id, #l, archived', names: { '#l': 'label' } },
+};
+
+export async function scanPage<T>(
+    creds: AwsCreds,
+    table: RelationshipTable,
+    segment: number,
+    totalSegments: number,
+    exclusiveStartKey?: Record<string, string>,
+): Promise<ScanPage<T>> {
+    const spec = RELATIONSHIP_SCANS[table];
+    const docClient = DynamoDBDocumentClient.from(createDynamoClient(creds));
+    const out = await docClient.send(new ScanCommand({
+        TableName: spec.table(),
+        ProjectionExpression: spec.projection,
+        ExpressionAttributeNames: spec.names,
+        Segment: segment,
+        TotalSegments: totalSegments,
+        ExclusiveStartKey: exclusiveStartKey,
+    }));
+    return { items: (out.Items ?? []) as T[], lastEvaluatedKey: out.LastEvaluatedKey };
+}
+
+export function slimCheckpoints(items: BotSettings[]): BotSettings[] {
+    for (const bot of items) {
+        if (bot.checkpoints) {
+            for (const type of ['read', 'write'] as const) {
+                const cp = bot.checkpoints[type];
+                if (cp && typeof cp === 'object') {
+                    const slim: Record<string, boolean> = {};
+                    for (const key of Object.keys(cp)) {
+                        slim[key] = true;
                     }
+                    (bot.checkpoints as any)[type] = slim;
                 }
             }
         }
-
-        return items;
-    } catch (err) {
-        console.error('Failed retrieving bot information from dynamo ', err);
-        return [];
     }
-}
-
-async function scanTableAllItems(
-    docClient: DynamoDBDocumentClient,
-    tableName: string,
-    projectionExpression?: string,
-    expressionAttributeNames?: Record<string, string>,
-): Promise<Record<string, unknown>[]> {
-    if (!tableName) return [];
-    const items: Record<string, unknown>[] = [];
-    let lek: Record<string, NativeAttributeValue> | undefined;
-    do {
-        const input: any = {
-            TableName: tableName,
-            ExclusiveStartKey: lek,
-        };
-        if (projectionExpression) input.ProjectionExpression = projectionExpression;
-        if (expressionAttributeNames) input.ExpressionAttributeNames = expressionAttributeNames;
-        const out = await docClient.send(new ScanCommand(input));
-        items.push(...((out.Items ?? []) as Record<string, unknown>[]));
-        lek = out.LastEvaluatedKey;
-    } while (lek);
     return items;
-}
-
-/** Full Leo event table scan for catalog (queues). Only fetch fields the client reads. */
-export async function scanLeoEventQueues(creds: AwsCreds): Promise<QueueSettings[]> {
-    const client = createDynamoClient(creds);
-    const docClient = DynamoDBDocumentClient.from(client);
-    const table = LEO_EVENT_TABLE();
-    try {
-        const rows = await scanTableAllItems(
-            docClient, table,
-            'event, #n, archived, #o',
-            { '#n': 'name', '#o': 'other' },
-        );
-        return rows as QueueSettings[];
-    } catch (err) {
-        console.error("scanLeoEventQueues failed", err);
-        return [];
-    }
-}
-
-/** Full Leo system table scan for catalog (systems). Only fetch fields the client reads. */
-export async function scanLeoSystems(creds: AwsCreds): Promise<SystemSettings[]> {
-    const client = createDynamoClient(creds);
-    const docClient = DynamoDBDocumentClient.from(client);
-    const table = LEO_SYSTEM_TABLE();
-    try {
-        const rows = await scanTableAllItems(
-            docClient, table,
-            'id, #l, archived',
-            { '#l': 'label' },
-        );
-        return rows as SystemSettings[];
-    } catch (err) {
-        console.error("scanLeoSystems failed", err);
-        return [];
-    }
 }
 
 export async function getStats(creds: AwsCreds, params: StatsQueryRequest): Promise<MergedStatsRecord[]> {
@@ -457,7 +416,7 @@ export async function getQueueDashboardStats(creds: AwsCreds, params: DashboardS
         }
     }
 
-    // Note: previously this did a full cron table scan (getRelationShips) to find
+    // Note: previously this did a full cron table scan to find
     // bots with checkpoints against this queue but zero stats in the time window.
     // On large buses (8000+ bots) that scan took 5+ seconds per request. Removed —
     // the queue dashboard now only shows bots that had actual activity in the window.

@@ -3,7 +3,6 @@ import {
   type RelationshipTree,
   StatsRange,
   type BotSettings,
-  type BotSettingsApiResponse,
   type MergedStatsRecord,
   type QueueSettings,
   type StatsApiResponse,
@@ -11,6 +10,9 @@ import {
   type DashboardStatsApiResponse,
   type CheckpointType,
   type SystemSettings,
+  type RelationshipLane,
+  type RelationshipPageResponse,
+  RELATIONSHIP_LANES,
 } from "$lib/types";
 import type { TimePickerState } from "../time-picker/time-picker.state.svelte";
 import type { BotStatus } from "./bot-status.constants";
@@ -19,6 +21,7 @@ import { evaluateBotStatus } from "./bot-status.utils";
 type GlobalFetch = typeof globalThis.fetch;
 
 const STALE_TIME = 1000 * 30; // 30 seconds
+const RETRY_DELAY_MS = 500;
 
 function catalogRowFromQueue(q: QueueSettings): CatalogRow | null {
   const event = q.event;
@@ -280,49 +283,74 @@ export class BotState {
     }
 
     try {
-      const res = await this.#fetch("/api/workflow/relationships");
-      if (!res.ok) {
-        console.error('Failed to fetch bot settings:', res.status, res.statusText);
-        return;
-      }
+      const results = await Promise.all(RELATIONSHIP_LANES.map((lane) => this.#fetchLane(lane)));
 
-      const data = (await res.json()) as BotSettingsApiResponse;
+      const bots = new Map<string, BotSettings>();
+      const queues: QueueSettings[] = [];
+      const systems: SystemSettings[] = [];
+      RELATIONSHIP_LANES.forEach((lane, i) => {
+        if (lane.table === 'bots') {
+          for (const bot of results[i] as BotSettings[]) bots.set(bot.id, bot);
+        } else if (lane.table === 'queues') {
+          queues.push(...(results[i] as QueueSettings[]));
+        } else {
+          systems.push(...(results[i] as SystemSettings[]));
+        }
+      });
 
-      if (!data || !data.botData || !Array.isArray(data.botData)) {
-        console.warn("Invalid bot settings response:", data);
-        return;
-      }
-
-      this.#queueRows = Array.isArray(data.queueData) ? data.queueData : [];
-      this.#systemRows = Array.isArray(data.systemData) ? data.systemData : [];
-      this.mergeBotSettingsIntoState(data.botData);
+      this.#botSettings = [...bots.values()];
+      this.#queueRows = queues;
+      this.#systemRows = systems;
+      this.evaluateBotStatuses();
       this.rebuildCatalog();
       this.#settingsFetchedAt = Date.now();
     } catch (error) {
-      console.error('Error fetching bot settings:', error);
+      console.error('Failed to fetch bot settings:', error);
     } finally {
       this.#loading = false;
     }
   }
 
-  mergeBotSettingsIntoState(botSettings: BotSettings[]) {
-    // Safety check: ensure botSettings is an array
-    if (!Array.isArray(botSettings)) {
-      console.warn('botSettings is not an array:', botSettings);
-      return;
-    }
-    
-    for (const bot of botSettings) {
-      const existingIdx = this.#botSettings.findIndex((b) => b.id === bot.id);
-      if (existingIdx !== -1) {
-        this.#botSettings[existingIdx] = bot;
-      } else {
-        this.#botSettings.push(bot);
+  async #fetchLane(lane: RelationshipLane): Promise<unknown[]> {
+    const items: unknown[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: RelationshipPageResponse<unknown> = await this.#fetchPage(lane, cursor);
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return items;
+  }
+
+  async #fetchPage(lane: RelationshipLane, cursor: string | null): Promise<RelationshipPageResponse<unknown>> {
+    const params = new URLSearchParams({
+      table: lane.table,
+      segment: String(lane.segment),
+      totalSegments: String(lane.totalSegments),
+    });
+    if (cursor) params.set('cursor', cursor);
+    const url = `/api/workflow/relationships/page?${params}`;
+
+    for (let attempt = 0; ; attempt++) {
+      let failure: unknown;
+      let retryable = true;
+      try {
+        const res = await this.#fetch(url);
+        if (res.ok) {
+          const data = (await res.json()) as RelationshipPageResponse<unknown>;
+          if (!data || !Array.isArray(data.items)) {
+            throw new Error(`invalid relationships page for ${lane.table}`);
+          }
+          return { items: data.items, nextCursor: data.nextCursor ?? null };
+        }
+        failure = res.status;
+        retryable = res.status >= 500;
+      } catch (error) {
+        failure = error;
       }
+      if (!retryable || attempt > 0) throw failure;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
-    
-    // Calculate bot statuses after merging settings
-    this.evaluateBotStatuses();
   }
 
   mergeStatsIntoState(stats: MergedStatsRecord[]) {

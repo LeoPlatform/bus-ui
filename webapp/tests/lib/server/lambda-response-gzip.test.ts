@@ -4,7 +4,7 @@ import { acceptsGzip, gzipResponse, GZIP_MIN_BYTES } from '../../../lambda-respo
 
 const LAMBDA_SYNC_LIMIT = 6 * 1024 * 1024;
 
-function event(acceptEncoding?: string, path = '/botmonAlphaStreams/api/workflow/relationships') {
+function event(acceptEncoding?: string, path = '/botmonAlphaStreams/api/workflow/relationships/page') {
   return {
     httpMethod: 'GET',
     path,
@@ -136,7 +136,7 @@ describe('gzipResponse', () => {
     const log = vi.fn();
     gzipResponse(event('gzip'), result(big), log);
     expect(log).toHaveBeenCalledWith(
-      expect.stringMatching(/^\[gzip\] \/botmonAlphaStreams\/api\/workflow\/relationships \d+ -> \d+ bytes \(base64\)$/),
+      expect.stringMatching(/^\[gzip\] \/botmonAlphaStreams\/api\/workflow\/relationships\/page \d+ -> \d+ bytes \(base64\)$/),
     );
   });
 

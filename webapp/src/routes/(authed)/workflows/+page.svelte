@@ -21,7 +21,7 @@
 
     /** Match `AppState.navigateToRelationshipView` (slashes in id become extra path segments for `[...botId]`). */
     function workflowHref(botId: string): string {
-        return `/workflows/${botId}`;
+        return `${base}/workflows/${botId}`;
     }
 </script>
 
